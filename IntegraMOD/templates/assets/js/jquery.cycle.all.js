@@ -36,6 +36,13 @@ $.expr[':'].paused = function(el) {
 //   the value true (only used in first arg == 'resume') and indicates
 //	 that the resume should occur immediately (not wait for next timeout)
 
+// Strings are always treated as selectors, never as HTML
+function toElements(target, context) {
+	if (typeof target === 'string')
+		return $(context || document).find(target);
+	return $(target && target.nodeType ? [target] : $.makeArray(target));
+}
+
 $.fn.cycle = function(options, arg2) {
 	var o = { s: this.selector, c: this.context };
 
@@ -68,7 +75,7 @@ $.fn.cycle = function(options, arg2) {
 		this.cycleStop = 0; // issue #108
 
 		var $cont = $(this);
-		var $slides = opts.slideExpr ? $(opts.slideExpr, this) : $cont.children();
+		var $slides = opts.slideExpr ? toElements(opts.slideExpr, this) : $cont.children();
 		var els = $slides.get();
 
 		if (els.length < 2) {
@@ -94,7 +101,7 @@ $.fn.cycle = function(options, arg2) {
 };
 
 function triggerPause(cont, byHover, onPager) {
-	var opts = $(cont).data('cycle.opts');
+	var opts = toElements(cont).data('cycle.opts');
 	if (!opts)
 		return;
 	var paused = !!cont.cyclePause;
@@ -207,16 +214,16 @@ function removeFilter(el, opts) {
 // unbind event handlers
 function destroy(cont, opts) {
 	if (opts.next)
-		$(opts.next).off(opts.prevNextEvent);
+		$(opts.next).unbind(opts.prevNextEvent);
 	if (opts.prev)
-		$(opts.prev).off(opts.prevNextEvent);
-
+		$(opts.prev).unbind(opts.prevNextEvent);
+	
 	if (opts.pager || opts.pagerAnchorBuilder)
 		$.each(opts.pagerAnchors || [], function() {
-			this.off().remove();
+			this.unbind().remove();
 		});
 	opts.pagerAnchors = null;
-	$(cont).off('mouseenter.cycle mouseleave.cycle');
+	$(cont).unbind('mouseenter.cycle mouseleave.cycle');
 	if (opts.destroy) // callback
 		opts.destroy(opts);
 }
@@ -377,11 +384,11 @@ function buildOptions($cont, $slides, els, options, o) {
 
 	var pauseFlag = false;  // https://github.com/malsup/cycle/issues/44
 	if (opts.pause)
-		$cont.on('mouseenter.cycle', function(){
+		$cont.bind('mouseenter.cycle', function(){
 			pauseFlag = true;
 			this.cyclePause++;
 			triggerPause(cont, true);
-		}).on('mouseleave.cycle', function(){
+		}).bind('mouseleave.cycle', function(){
 				if (pauseFlag)
 					this.cyclePause--;
 				triggerPause(cont, true);
@@ -481,9 +488,9 @@ function buildOptions($cont, $slides, els, options, o) {
 			opts.after[0].apply(e0, [e0, e0, opts, true]);
 	}
 	if (opts.next)
-		$(opts.next).on(opts.prevNextEvent,function(){return advance(opts,1);});
+		$(opts.next).bind(opts.prevNextEvent,function(){return advance(opts,1);});
 	if (opts.prev)
-		$(opts.prev).on(opts.prevNextEvent,function(){return advance(opts,0);});
+		$(opts.prev).bind(opts.prevNextEvent,function(){return advance(opts,0);});
 	if (opts.pager || opts.pagerAnchorBuilder)
 		buildPager(els,opts);
 
@@ -551,7 +558,7 @@ function supportMultiTransitions(opts) {
 // provide a mechanism for adding slides after the slideshow has started
 function exposeAddSlide(opts, els) {
 	opts.addSlide = function(newSlide, prepend) {
-		var $s = $(newSlide), s = $s[0];
+		var $s = $(newSlide), s = $s[0], cont = opts.$cont[0];
 		if (!opts.autostopCount)
 			opts.countdown++;
 		els[prepend?'unshift':'push'](s);
@@ -566,7 +573,7 @@ function exposeAddSlide(opts, els) {
 		}
 
 		$s.css('position','absolute');
-		$s[prepend?'prependTo':'appendTo'](opts.$cont);
+		cont.insertBefore(s, prepend ? cont.firstChild : null);
 
 		if (prepend) {
 			opts.currSlide++;
@@ -586,7 +593,7 @@ function exposeAddSlide(opts, els) {
 		$s.css(opts.cssBefore);
 
 		if (opts.pager || opts.pagerAnchorBuilder)
-			$.fn.cycle.createPagerAnchor(els.length-1, s, $(opts.pager), els, opts);
+			$.fn.cycle.createPagerAnchor(els.length-1, s, toElements(opts.pager), els, opts);
 
 		if ($.isFunction(opts.onAddSlide))
 			opts.onAddSlide($s);
@@ -610,7 +617,7 @@ $.fn.cycle.resetState = function(opts, fx) {
 	// re-init
 	var init = $.fn.cycle.transitions[fx];
 	if ($.isFunction(init))
-		init(opts.$cont, $(opts.elements), opts);
+		init(opts.$cont, toElements(opts.elements), opts);
 };
 
 // this is the main engine fn, it handles the timeouts, callbacks and slide index mgmt
@@ -768,7 +775,7 @@ function go(els, opts, manual, fwd) {
 
 // invoked after transition
 $.fn.cycle.updateActivePagerLink = function(pager, currSlide, clsName) {
-   $(pager).each(function() {
+   toElements(pager).each(function() {
        $(this).children().removeClass(clsName).eq(currSlide).addClass(clsName);
    });
 };
@@ -832,7 +839,7 @@ function advance(opts, moveForward) {
 }
 
 function buildPager(els, opts) {
-	var $p = $(opts.pager);
+	var $p = toElements(opts.pager);
 	$.each(els, function(i,o) {
 		$.fn.cycle.createPagerAnchor(i,o,$p,els,opts);
 	});
@@ -889,11 +896,11 @@ $.fn.cycle.createPagerAnchor = function(i, el, $p, els, opts) {
 		$a.hover(pagerFn, function(){/* no-op */} );
 	}
 	else {
-		$a.on(opts.pagerEvent, pagerFn);
+		$a.bind(opts.pagerEvent, pagerFn);
 	}
 	
 	if ( ! /^click/.test(opts.pagerEvent) && !opts.allowPagerClickBubble)
-		$a.on('click.cycle', function(){return false;}); // suppress click
+		$a.bind('click.cycle', function(){return false;}); // suppress click
 	
 	var cont = opts.$cont[0];
 	var pauseFlag = false; // https://github.com/malsup/cycle/issues/44
